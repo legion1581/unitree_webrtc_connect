@@ -26,39 +26,54 @@ class WebRTCDataChannelPubSub:
             callback(message)
         
 
-    async def publish(self, topic, data=None, msg_type=None):
+    async def publish(self, topic, data=None, msg_type=None, timeout=5):
+        """Publish a message and await the robot's response.
+
+        Raises TimeoutError if no response arrives within `timeout` seconds
+        (pass `timeout=None` to wait indefinitely) — on a stale connection
+        sends still "succeed", so without a timeout callers would hang forever.
+        """
         channel = self.channel
         future = asyncio.get_event_loop().create_future()
 
-        if channel.readyState == "open":
-            message_dict = {
-                "type": msg_type or DATA_CHANNEL_TYPE["MSG"],
-                "topic": topic
-            }
-            # Only include "data" if it's not None
-            if data is not None:
-                message_dict["data"] = data
-            
-            # Convert the dictionary to a JSON string
-            message = json.dumps(message_dict)
+        if channel.readyState != "open":
+            raise ConnectionError("Data channel is not open")
 
-            channel.send(message)
+        message_dict = {
+            "type": msg_type or DATA_CHANNEL_TYPE["MSG"],
+            "topic": topic
+        }
+        # Only include "data" if it's not None
+        if data is not None:
+            message_dict["data"] = data
 
-            # Log the message being published
-            logging.info(f"> message sent: {message}")
+        # Convert the dictionary to a JSON string
+        message = json.dumps(message_dict)
 
-            # Store the future so it can be completed when the response is received
-            uuid = (
-                get_nested_field(data, "uuid") or
-                get_nested_field(data, "header", "identity", "id") or 
-                get_nested_field(data, "req_uuid")
+        channel.send(message)
+
+        # Log the message being published
+        logging.info(f"> message sent: {message}")
+
+        # Store the future so it can be completed when the response is received
+        uuid = (
+            get_nested_field(data, "uuid") or
+            get_nested_field(data, "header", "identity", "id") or
+            get_nested_field(data, "req_uuid")
+        )
+
+        key = self.future_resolver.save_resolve(msg_type or DATA_CHANNEL_TYPE["MSG"], topic, future, uuid)
+
+        if timeout is None:
+            return await future
+        try:
+            return await asyncio.wait_for(future, timeout)
+        except asyncio.TimeoutError:
+            self.future_resolver.remove_future(key, future)
+            raise TimeoutError(
+                f"No response from robot within {timeout}s "
+                f"(topic: '{topic}', type: '{msg_type or DATA_CHANNEL_TYPE['MSG']}')"
             )
-
-            self.future_resolver.save_resolve(msg_type or DATA_CHANNEL_TYPE["MSG"], topic, future, uuid)
-        else:
-            future.set_exception(Exception("Data channel is not open"))
-
-        return await future
     
 
     def publish_without_callback(self, topic, data=None, msg_type=None):
@@ -81,7 +96,7 @@ class WebRTCDataChannelPubSub:
             # Log the message being published
             logging.info(f"> message sent: {message}")
         else:
-            Exception("Data channel is not open")
+            raise ConnectionError("Data channel is not open")
         
 
     async def publish_request_new(self, topic, options=None):

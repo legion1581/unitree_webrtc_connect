@@ -14,6 +14,27 @@ class FutureResolver:
             self.pending_callbacks[key].append(future)
         else:
             self.pending_callbacks[key] = [future]
+        return key
+
+    def remove_future(self, key, future):
+        """Drop a future that will no longer be awaited (e.g. it timed out)."""
+        futures = self.pending_callbacks.get(key)
+        if not futures:
+            return
+        if future in futures:
+            futures.remove(future)
+        if not futures:
+            self.pending_callbacks.pop(key, None)
+
+    def reject_all_pending(self, exception):
+        """Fail every pending request, so callers awaiting a response from a
+        dead connection error out instead of hanging forever."""
+        for futures in self.pending_callbacks.values():
+            for future in futures:
+                if future and not future.done():
+                    future.set_exception(exception)
+        self.pending_callbacks.clear()
+        self.chunk_data_storage.clear()
 
     def run_resolve_for_topic(self, message):
         if not message.get("type"):
@@ -59,7 +80,8 @@ class FutureResolver:
         # Resolve the pending future with the final message
         if key in self.pending_callbacks:
             for future in self.pending_callbacks[key]:
-                if future:
+                # A future may already be cancelled if its publish() timed out
+                if future and not future.done():
                     future.set_result(message)  # Resolve the future with the message
             del self.pending_callbacks[key]
 
@@ -112,7 +134,8 @@ class FutureResolver:
         # Resolve the pending future with the final message
         if key in self.pending_callbacks:
             for future in self.pending_callbacks[key]:
-                if future:
+                # A future may already be cancelled if its publish() timed out
+                if future and not future.done():
                     future.set_result(message)  # Resolve the future with the message
             del self.pending_callbacks[key]
 
