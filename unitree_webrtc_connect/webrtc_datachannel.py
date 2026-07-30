@@ -22,6 +22,11 @@ class WebRTCDataChannel:
         self.pub_sub = WebRTCDataChannelPubSub(self.channel)
 
         self.heartbeat = WebRTCDataChannelHeartBeat(self.channel, self.pub_sub)
+        self.heartbeat.set_on_timeout_callback(
+            lambda elapsed: self.conn._handle_connection_lost(
+                f"no heartbeat response from robot for {elapsed:.1f}s"
+            )
+        )
         self.validaton = WebRTCDataChannelValidaton(self.channel, self.pub_sub)
         self.rtc_inner_req = WebRTCDataChannelRTCInnerReq(self.conn, self.channel, self.pub_sub)
 
@@ -55,6 +60,8 @@ class WebRTCDataChannel:
             self.data_channel_opened = False
             self.heartbeat.stop_heartbeat()
             self.rtc_inner_req.network_status.stop_network_status_fetch()
+            # No-op for intentional disconnect(); fires callbacks otherwise
+            self.conn._handle_connection_lost("data channel closed")
             
         # Event handler for data channel messages
         @self.channel.on("message")

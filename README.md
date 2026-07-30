@@ -175,6 +175,25 @@ UnitreeWebRTCConnection(
 )
 ```
 
+## Connection Loss Detection
+
+The robot answers the client heartbeat every 2 seconds. If no answer arrives for ~7 seconds (or the peer connection fails), the connection is declared dead: pending `publish(...)` requests fail with `ConnectionError` instead of hanging, and your `on_disconnect` callback fires — a stale session can otherwise look healthy, since sends into a dead WebRTC channel still "succeed".
+
+```python
+conn = UnitreeWebRTCConnection(WebRTCConnectionMethod.LocalSTA, ip="192.168.123.161")
+
+async def on_disconnect(reason):
+    print(f"Connection lost: {reason} — reconnecting...")
+    await conn.reconnect()
+
+conn.set_on_disconnect_callback(on_disconnect)  # sync or async callable
+await conn.connect()
+```
+
+Requests awaiting a response (`publish`, `publish_request_new`) also time out after 5 s by default (`timeout=` parameter, `None` to wait forever).
+
+If the log shows `Heartbeat sent X.Xs late — the asyncio event loop was blocked`, your own code is starving the event loop (heavy processing in a subscription callback, blocking calls, CPU-pinned inference). The robot drops sessions whose heartbeats stop arriving — move that work into an executor or separate process.
+
 ## AES-128 Key (`data2=3`, G1 ≥ 1.5.1 / Go2 ≥ 1.1.15 / all R1)
 
 Starting with G1 firmware **1.5.1** (back-ported to Go2 firmware **1.1.15**), the LAN signaling handshake (`con_notify`) returns `data2=3`, which means the embedded RSA public key is wrapped under a **per-device AES-128-GCM key**. Without that key the WebRTC handshake can't decrypt the public key and the connection never starts. (Older firmware — G1 < 1.5.1 / Go2 < 1.1.15 — uses a static AES-GCM key, handled automatically.) **R1, As2 and H2 shipped after the cutover, so every one of them needs a key.**

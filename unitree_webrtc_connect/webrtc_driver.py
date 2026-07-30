@@ -49,6 +49,9 @@ class UnitreeWebRTCConnection:
         self.ip = ip
         self.connectionMethod = connectionMethod
         self.isConnected = False
+        self.on_disconnect_callbacks = []
+        self._closing = False
+        self._connection_lost = False
         self.aes_128_key = aes_128_key
         self.region = region
         self.device_type = device_type
@@ -58,7 +61,45 @@ class UnitreeWebRTCConnection:
             else ""
         )
 
+    def set_on_disconnect_callback(self, callback):
+        """Register a callback invoked once when the connection is detected
+        dead — heartbeat timeout, ICE/peer failure, or unexpected channel
+        close. Called with a reason string; may be sync or async. Typical
+        use: schedule `reconnect()` from it."""
+        if callback and callable(callback):
+            self.on_disconnect_callbacks.append(callback)
+
+    def _handle_connection_lost(self, reason: str):
+        """Central handler for every 'connection is dead' signal. Idempotent;
+        skipped during an intentional disconnect()."""
+        if self._closing or self._connection_lost:
+            return
+        self._connection_lost = True
+        self.isConnected = False
+        print_status("WebRTC connection", f"🔴 lost ({reason})")
+        logging.warning("WebRTC connection lost: %s", reason)
+
+        datachannel = getattr(self, "datachannel", None)
+        if datachannel:
+            datachannel.data_channel_opened = False
+            datachannel.heartbeat.stop_heartbeat()
+            datachannel.rtc_inner_req.network_status.stop_network_status_fetch()
+            # Fail pending requests so awaiting callers don't hang forever
+            datachannel.pub_sub.future_resolver.reject_all_pending(
+                ConnectionError(f"WebRTC connection lost: {reason}")
+            )
+
+        for callback in self.on_disconnect_callbacks:
+            try:
+                result = callback(reason)
+                if asyncio.iscoroutine(result):
+                    asyncio.get_event_loop().create_task(result)
+            except Exception:
+                logging.exception("on_disconnect callback failed")
+
     async def connect(self):
+        self._closing = False
+        self._connection_lost = False
         print_status("WebRTC connection", "🟡 started")
         if self.connectionMethod == WebRTCConnectionMethod.Remote:
             self.public_key = fetch_public_key(
@@ -89,6 +130,9 @@ class UnitreeWebRTCConnection:
             await self.init_webrtc(ip=self.ip)
     
     async def disconnect(self):
+        # Suppress connection-lost handling for the close events we are
+        # about to trigger ourselves; connect() resets this.
+        self._closing = True
         if self.pc:
             await self.pc.close()
             self.pc = None
@@ -164,6 +208,7 @@ class UnitreeWebRTCConnection:
                 print_status("ICE Connection State", "🟢 completed")
             elif state == "failed":
                 print_status("ICE Connection State", "🔴 failed")
+                self._handle_connection_lost("ICE connection failed")
             elif state == "closed":
                 print_status("ICE Connection State", "⚫ closed")
 
@@ -179,8 +224,10 @@ class UnitreeWebRTCConnection:
             elif state == "closed":
                 self.isConnected= False
                 print_status("Peer Connection State", "⚫ closed")
+                self._handle_connection_lost("peer connection closed")
             elif state == "failed":
                 print_status("Peer Connection State", "🔴 failed")
+                self._handle_connection_lost("peer connection failed")
         
         @self.pc.on("signalingstatechange")
         async def on_signaling_state_change():
