@@ -12,8 +12,8 @@ Python WebRTC driver for Unitree Go2, As2, R1, G1 and H2 robots. Provides high-l
 
 | Model | Variants |
 |-------|----------|
-| **Go2** | AIR, PRO, EDU |
-| **As2** | AIR, PRO, EDU |
+| **Go2** | AIR, PRO, X, EDU |
+| **As2** | AIR, PRO, X, EDU |
 | **R1** | AIR, PRO, EDU |
 | **G1** | AIR, EDU |
 | **H2** | — |
