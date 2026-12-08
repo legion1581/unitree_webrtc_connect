@@ -116,7 +116,12 @@ RTC_TOPIC = {
     "LIDAR_LOCALIZATION_CLOUD_POINT": "rt/uslam/localization/cloud_world",
     "PROGRAMMING_ACTUATOR_CMD": "rt/programming_actuator/command",
     "ASSISTANT_RECORDER": "rt/api/assistant_recorder/request",
-    "MOTION_SWITCHER": "rt/api/motion_switcher/request"
+    "MOTION_SWITCHER": "rt/api/motion_switcher/request",
+    "ARM_ACTION_STATE": "rt/arm/action/state",          # humanoids: running gesture
+    "AUDIO_MSG": "rt/audio_msg",                        # voice service: ASR / playback state
+    "AUDIO_MSG_FILTER": "rt/audio_msg/filter",
+    "CONFIG_CHANGE_STATUS": "rt/config_change_status",
+    "BATTERY_ALARM": "rt/lf/battery_alarm",
 }
 
 SPORT_CMD = {
@@ -314,6 +319,139 @@ MOTOR_NAMES_HUMANOID = [
 R1_MOTOR_INDICES = list(range(0, 12)) + list(range(15, 19)) + list(range(22, 26))
 
 
+# ─── As2 ─────────────────────────────────────────────────────────────
+# The As2 sport service answers Go2-style api_ids on RTC_TOPIC["SPORT_MOD"]
+# but with its own numbering and its own FSM. `Move` lasts about one second
+# per call, so resend it at ~10 Hz to keep walking. Gestures and dances
+# reply when they finish (Dance2 after ~39 s); a call that the current state
+# does not allow answers -1.
+AS2_SPORT_CMD = {
+    "Damp":           1001,
+    "BalanceStand":   1002,   # back to NORMAL_WALK from the posture / gait states
+    "StopMove":       1003,
+    "StandUp":        1004,
+    "StandDown":      1005,
+    "RecoveryStand":  1006,
+    "Euler":          1007,   # {"x": roll, "y": pitch, "z": yaw}, each |rad| <= 0.6
+    "Move":           1008,   # {"x": vx, "y": vy, "z": vyaw}, ~1 s per call
+    "SwitchGait":     1011,   # {"data": AS2_GAIT_*}
+    "BodyHeight":     1013,   # {"data": metres}, 0.3 .. 0.5 absolute
+    "SpeedLevel":     1015,   # {"data": AS2_SPEED_*}
+    "LeftSideGait":   1016,
+    "RightSideGait":  1017,
+    "HandStand":      1018,   # {"data": 1|0}
+    "BipedStand":     1019,   # {"data": 1|0}
+    "Greeting":       1022,
+    "Heart":          1023,
+    "Content":        1024,
+    "Dance1":         1025,
+    "Dance2":         1026,
+    "Handshake":      1027,
+    "Stretch":        1028,
+    "Sit":            1029,
+    "FrontJump":      1030,
+    "PushUp":         1031,
+    "UpJump":         1032,
+    "GetState":       1034,
+    "SetAutoRecover": 1040,   # {"data": 1|0}
+    "SwitchJoystick": 1041,   # {"data": 1|0}
+}
+
+AS2_GAIT = {"Walk": 0, "Run": 1, "Climb": 2}      # SwitchGait values
+AS2_SPEED = {"Low": 0, "High": 1}                  # SpeedLevel values
+
+# `mode` on rt/sportmodestate and `fsm_id` in GetState.
+AS2_FSM = {
+    "Passive":       0,
+    "StandDown":     1,
+    "StandUp":       2,
+    "NormalWalk":    3,    # the walking state, Move drives it; gestures return here
+    "SportMode":     4,    # run gait
+    "ClimbMode":     5,
+    "LeftSideGait":  6,
+    "RightSideGait": 7,
+    "HandStand":     8,
+    "BipedStand":    9,
+    "FrontFlip":     10,
+    "BackFlip":      11,
+    "Recovery":      12,
+    "BaseHeight":    13,
+    "Pose":          14,
+    "Euler":         15,
+    "Greeting":      16,
+    "Heart":         17,
+    "Content":       18,
+    "Dance1":        19,
+    "Dance2":        20,
+    "Handshake":     21,
+    "Stretch":       22,
+    "Sit":           23,
+    "FrontJump":     24,
+    "PushUp":        25,
+    "UpJump":        26,
+}
+
+# As2 fills the first 12 slots of the 35-entry lowstate motor array in the
+# Go2 leg order; the rest stay unused.
+MOTOR_NAMES_AS2 = [
+    "FR Hip", "FR Thigh", "FR Calf", "FL Hip", "FL Thigh", "FL Calf",
+    "RR Hip", "RR Thigh", "RR Calf", "RL Hip", "RL Thigh", "RL Calf",
+]
+
+# ─── H2 ──────────────────────────────────────────────────────────────
+# H2 uses the humanoid loco api (LOCO_API) with these extra ids.
+H2_LOCO_API = dict(LOCO_API, **{
+    "GET_BALANCE_MODE": 7003,
+    "GET_SWING_HEIGHT": 7004,
+    "GET_STAND_HEIGHT": 7005,
+    "GET_PHASE":        7006,
+    "FSM_API":          7100,   # api of the current FSM state (mimic list: {"api_id": 1})
+    "SET_BALANCE_MODE": 7102,
+    "SET_SWING_HEIGHT": 7103,
+    "SET_STAND_HEIGHT": 7104,
+    "MOTION_STOP":      7202,
+})
+
+# H2 FSM states (`fsm_id` on rt/sportmodestate). From power-on the sequence
+# is Passive -> FixStand -> HybridWalk. Passive, Protection, Sit and
+# FixStand have no balance control: keep the robot on its support until it
+# walks. Three walking controllers exist: HybridWalk (601) and PhaseWalk
+# (703) follow SET_VELOCITY, WalkNew (701) follows the remote sticks only.
+# Arm gestures (ARM_ACTION on RTC_TOPIC["ARM_REQUEST"]) run in PhaseWalk.
+# Mimic dances: SET_FSM_ID with 550000 + motion id.
+H2_FSM = {
+    "Invalid":      0,
+    "Passive":      1,      # damping — accepted from every state
+    "Protection":   2,
+    "Sit":          3,
+    "FixStand":     4,
+    "BeyondMimic":  100,
+    "HumanMimic":   502,
+    "HumanMimic2":  503,
+    "TrajLoco":     504,
+    "HumanTeleop":  515,
+    "Mimic":        550,    # reported while a 550000+id dance plays
+    "HybridWalk":   601,
+    "WalkNew":      701,
+    "PhaseWalk":    703,
+    "GetUp":        802,
+    "LieDown":      803,
+    "Inbox":        1100,
+    "ReadyBox":     1101,
+}
+H2_MIMIC_BASE = 550000
+
+# H2 lowstate: 35 motor slots, the first 31 are joints in this order.
+MOTOR_NAMES_H2 = [
+    "L Hip P", "L Hip R", "L Hip Y", "L Knee", "L Ank R", "L Ank P",
+    "R Hip P", "R Hip R", "R Hip Y", "R Knee", "R Ank R", "R Ank P",
+    "Waist Y", "Waist R", "Waist P",
+    "L Sho P", "L Sho R", "L Sho Y", "L Elbow", "L Wri R", "L Wri P", "L Wri Y",
+    "R Sho P", "R Sho R", "R Sho Y", "R Elbow", "R Wri R", "R Wri P", "R Wri Y",
+    "Head P", "Head Y",
+]
+
+
 def sign_byte(value):
     """Temperatures arrive as unsigned bytes but represent signed values."""
     return value - 256 if isinstance(value, (int, float)) and value > 127 else value
@@ -339,6 +477,9 @@ ARM_ACTION = {
     "Handshake":    27,
     "ForwardPush":  36,
 }
+
+# Gestures H2 adds to ARM_ACTION (all other ids are shared with G1).
+H2_ARM_ACTION = dict(ARM_ACTION, Nod=37, ShakeHead=38)
 
 class VUI_COLOR:
     WHITE: str = 'white'
