@@ -90,13 +90,15 @@ def _parse_args(argv) -> argparse.Namespace:
         prog="unitree-fetch-aes-key",
         description=(
             "Fetch the per-device AES-128 key (data2=3, required on "
-            "G1 ≥ 1.5.1, Go2 ≥ 1.1.15 and every R1) from the Unitree cloud."
+            "G1 ≥ 1.5.1, Go2 ≥ 1.1.15 and every R1, As2 and H2) from the "
+            "Unitree cloud."
         ),
         epilog=(
             "Examples:\n"
             "  unitree-fetch-aes-key --email you@example.com --password ...\n"
             "  unitree-fetch-aes-key --token <accessToken> --region cn --device-type G1\n"
             "  unitree-fetch-aes-key --email ... --device-type R1\n"
+            "  unitree-fetch-aes-key --email ... --device-type H2\n"
             "  unitree-fetch-aes-key --email ... --sn B42D2000XXXXXXXX --quiet"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -107,10 +109,10 @@ def _parse_args(argv) -> argparse.Namespace:
     p.add_argument("--token", help="pre-existing access token (skips login)")
     p.add_argument("--region", choices=["global", "cn"], default="global",
                    help="cloud region (default: global)")
-    p.add_argument("--device-type", choices=["Go2", "G1", "R1"], default="G1",
+    p.add_argument("--device-type", choices=["Go2", "G1", "R1", "As2", "H2"], default="G1",
                    help="robot family to sign requests as (default: G1). "
-                        "G1 and R1 share one Unitree Explorer account, so "
-                        "either lists both")
+                        "G1, R1, As2 and H2 share one Unitree Explorer "
+                        "account, so any of them lists all four")
     p.add_argument("--impersonate", default=None,
                    help="curl_cffi browser target for the TLS handshake "
                         "(default: $UNITREE_CLOUD_IMPERSONATE or safari17_0). "
@@ -177,7 +179,8 @@ def main(argv=None) -> int:
                         f"SN {d.sn} is bound but `dev.key` is empty — "
                         f"firmware is probably below the data2=3 cutover "
                         f"(G1 < 1.5.1 / Go2 < 1.1.15), in which case no "
-                        f"per-device key is needed. R1 is always data2=3."
+                        f"per-device key is needed. R1, As2 and H2 are "
+                        f"always data2=3."
                     )
                     return 1
                 if args.quiet:

@@ -3,11 +3,11 @@
 Two things decide whether a robot answers:
 
 1. **The multicast group.** Go2 announces on `231.1.1.1`; the Explorer-line
-   humanoids (G1 and R1) use `231.1.1.2` and `239.255.1.1`. Querying the
-   wrong group is why SN discovery only ever worked for Go2.
+   robots (G1, R1, As2 and H2) use `231.1.1.2` and `239.255.1.1`. Querying
+   the wrong group is why SN discovery only ever worked for Go2.
 
 2. **Whether the query names it.** V3-capable firmware — G1 >= 1.5.1 and
-   *every* R1 — silently ignores an untargeted query. It replies only when
+   *every* R1, As2 and H2 — silently ignores an untargeted query. It replies only when
    the query carries its own `sn`. Older firmware answers either form. So
    for those robots `sn` is not an optimisation, it is required, and you
    have to know the serial before you can find the address.
@@ -31,6 +31,8 @@ FAMILY_GROUPS = {
     "Go2": ("231.1.1.1",),
     "G1":  ("231.1.1.2", "239.255.1.1"),
     "R1":  ("231.1.1.2", "239.255.1.1"),
+    "As2": ("231.1.1.2", "239.255.1.1"),
+    "H2":  ("231.1.1.2", "239.255.1.1"),
 }
 
 # Kept for backwards compatibility with code that imported the old constant.
@@ -46,9 +48,11 @@ def discover_ip_sn(timeout=2, device_type="Go2", sn=None):
 
     :param timeout: seconds to listen for replies.
     :param device_type: which family's multicast groups to query
-        (`"Go2"`, `"G1"` or `"R1"`). Unknown values fall back to Go2.
+        (`"Go2"`, `"G1"`, `"R1"`, `"As2"` or `"H2"`). Unknown values fall
+        back to Go2.
     :param sn: serial number to target. **Required to find G1 >= 1.5.1 or
-        any R1** — that firmware ignores untargeted queries entirely. When
+        any R1, As2 or H2** — that firmware ignores untargeted queries
+        entirely. When
         given, both an untargeted and a targeted query go out, so one call
         covers old and new firmware alike. Replies are NOT filtered by it:
         the caller still sees every robot that answered, so it can tell
@@ -132,12 +136,12 @@ if __name__ == '__main__':
     import sys
 
     # Usage: python -m unitree_webrtc_connect.multicast_scanner [family] [sn]
-    # The SN is mandatory in practice for G1 >= 1.5.1 and every R1.
+    # The SN is mandatory in practice for G1 >= 1.5.1 and every R1, As2 and H2.
     family = sys.argv[1] if len(sys.argv) > 1 else "Go2"
     sn = sys.argv[2] if len(sys.argv) > 2 else None
     print(f"Scanning for {family} robots{f' (sn={sn})' if sn else ''}...")
-    if family in ("G1", "R1") and not sn:
-        print("Note: G1 >= 1.5.1 and all R1 ignore untargeted queries — "
+    if family in ("G1", "R1", "As2", "H2") and not sn:
+        print("Note: G1 >= 1.5.1 and all R1, As2 and H2 ignore untargeted queries — "
               "pass the serial number as the second argument to find one.")
     serial_to_ip = discover_ip_sn(timeout=3, device_type=family, sn=sn)
     print("\nDiscovered devices:")
