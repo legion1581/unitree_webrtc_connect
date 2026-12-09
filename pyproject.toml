@@ -1,6 +1,6 @@
 [project]
 name = "unitree_webrtc_connect"
-version = "2.4.0"
+version = "2.4.1"
 description = "Connect to the Unitree Go2, As2, R1, G1 and H2 with WebRTC"
 readme = "README.md"
 requires-python = ">=3.8"
