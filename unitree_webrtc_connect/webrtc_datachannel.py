@@ -21,7 +21,7 @@ class WebRTCDataChannel:
 
         self.pub_sub = WebRTCDataChannelPubSub(self.channel)
 
-        self.heartbeat = WebRTCDataChannelHeartBeat(self.channel, self.pub_sub)
+        self.heartbeat = WebRTCDataChannelHeartBeat(self.channel, self.pub_sub, conn.heartbeat_timeout)
         self.heartbeat.set_on_timeout_callback(
             lambda elapsed: self.conn._handle_connection_lost(
                 f"no heartbeat response from robot for {elapsed:.1f}s"

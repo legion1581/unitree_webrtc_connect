@@ -190,7 +190,11 @@ conn.set_on_disconnect_callback(on_disconnect)  # sync or async callable
 await conn.connect()
 ```
 
-Requests awaiting a response (`publish`, `publish_request_new`) also time out after 5 s by default (`timeout=` parameter, `None` to wait forever).
+After a loss, every further send (`publish`, `publish_request_new`, `publish_without_callback`, subscribe) raises `ConnectionError` at once. Reconnect with `conn.reconnect()` or a new `connect()`.
+
+Requests have no timeout of their own by default, because some legitimately take a long time to answer (gestures, dances, file transfers). A lost connection still rejects them. To cap a single request anyway, pass `timeout=` in seconds to `publish(...)` or `publish_request_new(...)`; it raises `TimeoutError`.
+
+The watchdog limit is set on the connection: `UnitreeWebRTCConnection(..., heartbeat_timeout=7)` (seconds without a robot answer; `None` or `0` turns the watchdog off, heartbeats are still sent).
 
 If the log shows `Heartbeat sent X.Xs late — the asyncio event loop was blocked`, your own code is starving the event loop (heavy processing in a subscription callback, blocking calls, CPU-pinned inference). The robot drops sessions whose heartbeats stop arriving — move that work into an executor or separate process.
 

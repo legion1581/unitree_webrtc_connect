@@ -168,9 +168,9 @@ class WebRTCDataChannelFileDownloader:
                 "file_md5": "null",
                 "file_path": file_path
             }
-            # Chunked file transfers resolve a single future only after the
-            # last chunk, so allow far more than the default request timeout.
-            response = await self.publish("", request_message, DATA_CHANNEL_TYPE["RTC_INNER_REQ"], timeout=120)
+            # No timeout: a chunked transfer resolves only after its last chunk,
+            # and a lost connection rejects the pending request anyway.
+            response = await self.publish("", request_message, DATA_CHANNEL_TYPE["RTC_INNER_REQ"])
 
             # Check if the download was canceled
             if self.cancel_download:

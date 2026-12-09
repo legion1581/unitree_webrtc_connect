@@ -31,6 +31,7 @@ class UnitreeWebRTCConnection:
         aes_128_key: str = None,
         region: str = "global",
         device_type: str = "Go2",
+        heartbeat_timeout: float = 7,
     ) -> None:
         """`aes_128_key` is the per-device 16-byte key (32 hex chars) the
         cloud returns as `dev.key` in `device/bind/list`. Required on
@@ -38,6 +39,10 @@ class UnitreeWebRTCConnection:
         H2 for the LAN flow (con_notify returns `data2 === 3`); ignored on older
         firmware. Fetch it via `examples/fetch_aes_key.py` once per robot
         and cache locally.
+
+        `heartbeat_timeout`: seconds without a heartbeat answer from the robot
+        (it answers every 2 s) before the connection is declared lost; None or
+        0 turns the watchdog off.
 
         `region` (`"global"`/`"cn"`) and `device_type` (`"Go2"`/`"G1"`/
         `"R1"`/`"As2"`/`"H2"`) select the correct cloud endpoint + AppName
@@ -49,6 +54,7 @@ class UnitreeWebRTCConnection:
         self.ip = ip
         self.connectionMethod = connectionMethod
         self.isConnected = False
+        self.heartbeat_timeout = heartbeat_timeout
         self.on_disconnect_callbacks = []
         self._closing = False
         self._connection_lost = False
@@ -82,6 +88,8 @@ class UnitreeWebRTCConnection:
         datachannel = getattr(self, "datachannel", None)
         if datachannel:
             datachannel.data_channel_opened = False
+            # Publishing on the dead channel now fails at once
+            datachannel.pub_sub.connection_lost_reason = reason
             datachannel.heartbeat.stop_heartbeat()
             datachannel.rtc_inner_req.network_status.stop_network_status_fetch()
             # Fail pending requests so awaiting callers don't hang forever

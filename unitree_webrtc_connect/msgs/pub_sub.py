@@ -14,6 +14,9 @@ class WebRTCDataChannelPubSub:
 
         self.future_resolver = FutureResolver()
         self.subscriptions = {}  # Dictionary to hold callbacks keyed by topic
+        # Set by UnitreeWebRTCConnection when the connection is detected dead;
+        # publishing then fails at once instead of sending into the void.
+        self.connection_lost_reason = None
     
     def run_resolve(self, message):
         self.future_resolver.run_resolve_for_topic(message)
@@ -26,18 +29,20 @@ class WebRTCDataChannelPubSub:
             callback(message)
         
 
-    async def publish(self, topic, data=None, msg_type=None, timeout=5):
+    async def publish(self, topic, data=None, msg_type=None, timeout=None):
         """Publish a message and await the robot's response.
 
-        Raises TimeoutError if no response arrives within `timeout` seconds
-        (pass `timeout=None` to wait indefinitely) — on a stale connection
-        sends still "succeed", so without a timeout callers would hang forever.
+        `timeout` (seconds) raises TimeoutError when no response arrives in
+        time. The default, None, waits for the response however long it takes:
+        some requests are answered only when the action has finished (an As2
+        dance replies after ~40 s). A dead connection does not hang the caller
+        either way: once it is detected, every pending request fails with
+        ConnectionError.
         """
         channel = self.channel
         future = asyncio.get_event_loop().create_future()
 
-        if channel.readyState != "open":
-            raise ConnectionError("Data channel is not open")
+        self._raise_if_closed()
 
         message_dict = {
             "type": msg_type or DATA_CHANNEL_TYPE["MSG"],
@@ -76,30 +81,35 @@ class WebRTCDataChannelPubSub:
             )
     
 
-    def publish_without_callback(self, topic, data=None, msg_type=None):
-
-        if self.channel.readyState == "open":
-            message_dict = {
-                "type": msg_type or DATA_CHANNEL_TYPE["MSG"],
-                "topic": topic
-            }
-
-            # Only include "data" if it's not None
-            if data is not None:
-                message_dict["data"] = data
-            
-            # Convert the dictionary to a JSON string
-            message = json.dumps(message_dict)
-                
-            self.channel.send(message)
-
-            # Log the message being published
-            logging.info(f"> message sent: {message}")
-        else:
+    def _raise_if_closed(self):
+        if self.connection_lost_reason:
+            raise ConnectionError(f"WebRTC connection lost: {self.connection_lost_reason}")
+        if self.channel.readyState != "open":
             raise ConnectionError("Data channel is not open")
-        
 
-    async def publish_request_new(self, topic, options=None):
+    def publish_without_callback(self, topic, data=None, msg_type=None):
+        """Fire-and-forget publish. Raises ConnectionError when the data
+        channel is closed or the connection was detected as lost."""
+        self._raise_if_closed()
+
+        message_dict = {
+            "type": msg_type or DATA_CHANNEL_TYPE["MSG"],
+            "topic": topic
+        }
+
+        # Only include "data" if it's not None
+        if data is not None:
+            message_dict["data"] = data
+
+        # Convert the dictionary to a JSON string
+        message = json.dumps(message_dict)
+
+        self.channel.send(message)
+
+        # Log the message being published
+        logging.info(f"> message sent: {message}")
+
+    async def publish_request_new(self, topic, options=None, timeout=None):
         # Generate a unique identifier
         generated_id = int(time.time() * 1000) % 2147483648 + random.randint(0, 1000)
         
@@ -130,7 +140,7 @@ class WebRTCDataChannelPubSub:
             }
 
         # Publish the request
-        return await self.publish(topic, request_payload, DATA_CHANNEL_TYPE["REQUEST"])
+        return await self.publish(topic, request_payload, DATA_CHANNEL_TYPE["REQUEST"], timeout=timeout)
     
     def subscribe(self, topic, callback=None):
         channel = self.channel

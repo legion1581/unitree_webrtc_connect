@@ -10,12 +10,15 @@ from ..constants import DATA_CHANNEL_TYPE
 # robot's answers: no response for HEARTBEAT_TIMEOUT seconds means the
 # session is dead.
 HEARTBEAT_INTERVAL = 2
-HEARTBEAT_TIMEOUT = 7  # ~3 missed responses
+HEARTBEAT_TIMEOUT = 7  # default: ~3 missed responses
 LOOP_LAG_WARN = 1  # warn when our own timer fires this many seconds late
 
 class WebRTCDataChannelHeartBeat:
-    def __init__(self, channel, pub_sub):
+    def __init__(self, channel, pub_sub, timeout=HEARTBEAT_TIMEOUT):
         self.channel = channel
+        # Seconds without a robot response before the connection is declared
+        # lost; None or 0 turns the watchdog off (heartbeats are still sent).
+        self.timeout = timeout
         self.heartbeat_timer = None
         self.heartbeat_response = None
         self.publish = pub_sub.publish_without_callback
@@ -95,12 +98,12 @@ class WebRTCDataChannelHeartBeat:
         self._check_response_timeout(now)
 
     def _check_response_timeout(self, now):
-        if self._timed_out or self._last_response_mono is None:
+        if not self.timeout or self._timed_out or self._last_response_mono is None:
             return
         if self._grace_until_mono and now < self._grace_until_mono:
             return
         elapsed = now - self._last_response_mono
-        if elapsed > HEARTBEAT_TIMEOUT:
+        if elapsed > self.timeout:
             self._timed_out = True
             logging.warning(
                 "No heartbeat response from robot for %.1fs — connection is stale.",
