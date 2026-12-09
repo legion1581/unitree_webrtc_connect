@@ -2,14 +2,14 @@
 
 Python WebRTC driver for Unitree Go2, As2, R1, G1 and H2 robots. Provides high-level control through the same WebRTC protocol used by the Unitree Go/Unitree Explore mobile apps — no jailbreak or firmware modification required.
 
-> [!TIP]
-> **Want a higher-level API?** [**unitree_webrtc_sdk**](https://github.com/legion1581/unitree_webrtc_sdk) is built on this driver: DDS-style Python clients (`SportClient`, `LocoClient`, `VideoClient`, …) for every Unitree robot, with [full documentation](https://legion1581.github.io/unitree_webrtc_sdk/). Install with `pip install unitree-webrtc-sdk`.
-
 ![Screenshot](https://github.com/legion1581/unitree_webrtc_connect/raw/master/images/screenshot_1.png)
 
 [![PyPI](https://img.shields.io/pypi/v/unitree-webrtc-connect.svg)](https://pypi.org/project/unitree-webrtc-connect/)
 [![GitHub release (latest SemVer)](https://img.shields.io/github/v/release/legion1581/unitree_webrtc_connect)](https://github.com/legion1581/unitree_webrtc_connect/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+> [!TIP]
+> **Want a higher-level API?** [**unitree_webrtc_sdk**](https://github.com/legion1581/unitree_webrtc_sdk) is built on this driver: DDS-style Python clients (`SportClient`, `LocoClient`, `VideoClient`, …) for every Unitree robot, with [full documentation](https://legion1581.github.io/unitree_webrtc_sdk/). Install with `pip install unitree-webrtc-sdk`.
 
 ## Supported Models
 
